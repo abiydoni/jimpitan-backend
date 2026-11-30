@@ -13,7 +13,8 @@
 
     /* Contact List (Left Sidebar) */
     .chat-sidebar {
-        width: 250px;
+        width: 290px;
+        flex-shrink: 0;
         border-right: 1px solid #e5e7eb;
         display: flex;
         flex-direction: column;
@@ -71,9 +72,23 @@
         border-left: 3px solid var(--primary);
     }
 
+    .contact-item.unread {
+        background-color: #fef2f2;
+        border-left: 3px solid #ef4444;
+    }
+
+    .contact-item.unread:hover {
+        background-color: #fee2e2;
+    }
+
+    .contact-item.unread.active {
+        background-color: #eef2ff;
+        border-left: 3px solid var(--primary);
+    }
+
     .contact-avatar {
-        width: 32px;
-        height: 32px;
+        width: 34px;
+        height: 34px;
         border-radius: 50%;
         background-color: #d1d5db;
         margin-right: 0.65rem;
@@ -88,35 +103,100 @@
 
     .contact-info {
         flex: 1;
+        min-width: 0;
         overflow: hidden;
+    }
+
+    .contact-row-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.35rem;
+        margin-bottom: 0.12rem;
     }
 
     .contact-name {
         font-weight: 600;
         font-size: 0.825rem;
         color: #111827;
-        margin-bottom: 0.1rem;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        flex: 1;
+        min-width: 0;
+    }
+
+    .contact-item.unread .contact-name {
+        font-weight: 700;
+        color: #111827;
+    }
+
+    .contact-time {
+        font-size: 0.68rem;
+        color: #9ca3af;
+        white-space: nowrap;
+        flex-shrink: 0;
+    }
+
+    .contact-item.unread .contact-time {
+        color: #dc2626;
+        font-weight: 700;
+    }
+
+    .contact-row-bottom {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.35rem;
     }
 
     .contact-last-msg {
-        font-size: 0.75rem;
+        font-size: 0.74rem;
         color: #6b7280;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        flex: 1;
+        min-width: 0;
+    }
+
+    .contact-item.unread .contact-last-msg {
+        color: #1f2937;
+        font-weight: 600;
+    }
+
+    .contact-unread-meta {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        flex-shrink: 0;
+    }
+
+    .contact-unread-tag {
+        font-size: 0.6rem;
+        font-weight: 700;
+        color: #dc2626;
+        background-color: #fee2e2;
+        border: 1px solid #fecaca;
+        border-radius: 9999px;
+        padding: 0 5px;
+        line-height: 1.45;
+        white-space: nowrap;
     }
 
     .contact-badge {
         background-color: var(--danger);
         color: white;
         font-size: 0.68rem;
-        padding: 1px 5px;
+        min-width: 18px;
+        height: 18px;
+        padding: 0 5px;
         border-radius: 9999px;
         font-weight: 700;
-        margin-left: 0.35rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
     }
 
     /* Chat Area (Right Side) */
@@ -400,16 +480,58 @@
         return safeText;
     }
 
+    // Helper: Sembunyikan semua Grup Warga di halaman pusat pesan (tetap tampilkan Grup Admin Pusat)
+    function isHiddenCitizenGroup(contact) {
+        if (!contact) return false;
+        const uid = String(contact.uid || '');
+        if (uid === 'GROUP_ADMINS') return false;
+        if (contact.isGroup || uid.startsWith('GROUP_')) return true;
+        return false;
+    }
+
+    // Helper: Format ringkas waktu pesan terakhir untuk sidebar
+    function formatContactTime(dateStr) {
+        if (!dateStr) return '';
+        const date = new Date(dateStr);
+        if (isNaN(date.getTime())) return '';
+        const now = new Date();
+        if (date.toDateString() === now.toDateString()) {
+            return date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+        }
+        const yesterday = new Date(now);
+        yesterday.setDate(now.getDate() - 1);
+        if (date.toDateString() === yesterday.toDateString()) {
+            return 'Kemarin';
+        }
+        return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+    }
+
+    // Helper: Bersihkan format markdown & escape HTML untuk preview 1 baris
+    function formatPreviewText(text) {
+        if (!text) return '';
+        const clean = String(text)
+            .replace(/\s+/g, ' ')
+            .replace(/[\*_~`]/g, '')
+            .trim();
+        return clean
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+    }
+
     // Helper: Ambil unread count untuk kontak (mendukung key UID maupun format ROOM)
     function getContactUnread(targetId) {
-        if (!targetId || !unreadCounts) return 0;
-        if (unreadCounts[targetId]) return Number(unreadCounts[targetId]) || 0;
-        for (let k in unreadCounts) {
-            if (k.includes(targetId) && (Number(unreadCounts[k]) > 0)) {
-                return Number(unreadCounts[k]);
+        if (!targetId) return 0;
+        if (unreadCounts) {
+            if (unreadCounts[targetId]) return Number(unreadCounts[targetId]) || 0;
+            for (let k in unreadCounts) {
+                if (k.includes(targetId) && (Number(unreadCounts[k]) > 0)) {
+                    return Number(unreadCounts[k]);
+                }
             }
         }
-        return 0;
+        const c = contacts.find(item => item.uid === targetId);
+        return c && c.unreadCount ? Number(c.unreadCount) || 0 : 0;
     }
 
     // Helper: Cek URL query parameter untuk otomatis membuka chat
@@ -631,13 +753,15 @@
 
     async function fetchUnreadCounts() {
         try {
-            const res = await fetch(`${API_URL}/chat/${VILLAGE_ID}/unread?uid=${MY_UID}`, { cache: 'no-store' });
+            const res = await fetch(`${API_URL}/chat/${VILLAGE_ID}/unread?uid=${encodeURIComponent(MY_UID)}`, { cache: 'no-store' });
             const data = await res.json();
             
             if (data.success && data.data) {
                 const newCounts = data.data;
                 const oldString = JSON.stringify(unreadCounts);
                 const newString = JSON.stringify(newCounts);
+                let metadataChanged = false;
+                let needsContactReload = false;
                 
                 // Deteksi jika ada unread baru untuk memunculkan Toast & suara
                 for (let key in newCounts) {
@@ -651,11 +775,57 @@
                         }
                     }
                 }
+
+                // Perbarui lastMessage & lastMessageAt dari details agar chat terbaru langsung naik ke atas
+                if (Array.isArray(data.details)) {
+                    data.details.forEach(item => {
+                        const targetUid = item.type === 'GROUP' ? item.roomId : item.senderUid;
+                        if (!targetUid) return;
+                        if (targetUid.startsWith('GROUP_') && targetUid !== 'GROUP_ADMINS') return;
+                        const contact = contacts.find(c => c.uid === targetUid);
+                        if (contact) {
+                            const incomingTime = item.createdAt ? new Date(item.createdAt).getTime() : 0;
+                            const existingTime = contact.lastMessageAt ? new Date(contact.lastMessageAt).getTime() : 0;
+                            if (incomingTime > existingTime) {
+                                contact.lastMessage = item.message || contact.lastMessage;
+                                contact.lastMessageAt = item.createdAt;
+                                contact.lastMessageSenderUid = item.senderUid || targetUid;
+                                metadataChanged = true;
+                            }
+                            if (Number(contact.unreadCount || 0) !== Number(item.unreadCount || 0)) {
+                                contact.unreadCount = Number(item.unreadCount || 0);
+                                metadataChanged = true;
+                            }
+                        } else {
+                            needsContactReload = true;
+                        }
+                    });
+                }
+
+                // Sinkronkan unreadCount = 0 untuk kontak yang sudah tidak ada di newCounts
+                contacts.forEach(c => {
+                    let countForC = 0;
+                    if (newCounts[c.uid]) {
+                        countForC = Number(newCounts[c.uid]) || 0;
+                    } else {
+                        for (let k in newCounts) {
+                            if (k.includes(c.uid) && Number(newCounts[k]) > 0) {
+                                countForC = Number(newCounts[k]);
+                                break;
+                            }
+                        }
+                    }
+                    if (Number(c.unreadCount || 0) !== countForC) {
+                        c.unreadCount = countForC;
+                        metadataChanged = true;
+                    }
+                });
                 
                 unreadCounts = newCounts;
                 
-                // Hanya re-render list jika ada perubahan unread agar UI tetap ringan
-                if (oldString !== newString) {
+                if (needsContactReload) {
+                    await fetchContacts();
+                } else if (oldString !== newString || metadataChanged) {
                     renderContacts();
                 }
             }
@@ -673,13 +843,15 @@
 
     async function fetchContacts() {
         try {
-            const res = await fetch(`${API_URL}/chat/${VILLAGE_ID}/users`, {
-                headers: { 'Authorization': `Bearer ${getFirebaseToken()}` }
+            const res = await fetch(`${API_URL}/chat/${VILLAGE_ID}/users?uid=${encodeURIComponent(MY_UID)}&excludeCitizenGroups=1`, {
+                headers: { 'Authorization': `Bearer ${getFirebaseToken()}` },
+                cache: 'no-store'
             });
             const data = await res.json();
             
             if (data.success && Array.isArray(data.data)) {
-                contacts = data.data;
+                // Sembunyikan semua Grup Warga (pertahankan Grup Admin Pusat)
+                contacts = data.data.filter(c => !isHiddenCitizenGroup(c));
                 
                 // Pastikan GROUP_ADMINS selalu ada di daftar kontak
                 const hasGroupAdmins = contacts.some(c => c.uid === 'GROUP_ADMINS');
@@ -702,6 +874,13 @@
                         isOnline: true,
                     });
                 }
+
+                // Sinkronkan unreadCounts awal dari respons server agar langsung tampil tanpa jeda
+                contacts.forEach(c => {
+                    if (c.unreadCount && Number(c.unreadCount) > 0) {
+                        unreadCounts[c.uid] = Number(c.unreadCount);
+                    }
+                });
                 
                 // Simpan ke cache lokal
                 try {
@@ -725,30 +904,35 @@
             return;
         }
         
-        // Filter berdasarkan pencarian
-        let filteredContacts = contacts;
+        // Sembunyikan Grup Warga + filter berdasarkan pencarian
+        let filteredContacts = contacts.filter(c => !isHiddenCitizenGroup(c));
         if (contactSearchQuery.trim() !== '') {
             const query = contactSearchQuery.toLowerCase();
-            filteredContacts = contacts.filter(c => (c.name || '').toLowerCase().includes(query));
+            filteredContacts = filteredContacts.filter(c => (c.name || '').toLowerCase().includes(query));
         }
 
-        // Urutkan kontak secara cerdas:
-        // 1. Unread count tertinggi
-        // 2. SYSTEM_BOT & GROUP_ADMINS (Pusat) diprioritaskan
-        // 3. Online
-        // 4. Terakhir aktif
+        // Urutkan kontak:
+        // 1. Chat terakhir (lastMessageAt terbaru) selalu di paling atas
+        // 2. Belum dibaca (unread) di atas bila tidak punya timestamp
+        // 3. SYSTEM_BOT & GROUP_ADMINS diprioritaskan di antara yang belum pernah chat
+        // 4. Online
+        // 5. Terakhir aktif (lastSeen)
         filteredContacts.sort((a, b) => {
+            const msgTimeA = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
+            const msgTimeB = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
+            if (msgTimeB !== msgTimeA) return msgTimeB - msgTimeA;
+
             const unreadA = getContactUnread(a.uid);
             const unreadB = getContactUnread(b.uid);
-            if (unreadB !== unreadA) return unreadB - unreadA; // Unread di atas
+            if (unreadB !== unreadA) return unreadB - unreadA;
             
             const isPriorityA = (a.uid === 'SYSTEM_BOT' || a.uid === 'GROUP_ADMINS') ? 1 : 0;
             const isPriorityB = (b.uid === 'SYSTEM_BOT' || b.uid === 'GROUP_ADMINS') ? 1 : 0;
             if (isPriorityB !== isPriorityA) return isPriorityB - isPriorityA;
 
-            const onlineA = (a.isOnline || a.isGroup) ? 1 : 0;
-            const onlineB = (b.isOnline || b.isGroup) ? 1 : 0;
-            if (onlineB !== onlineA) return onlineB - onlineA; // Online & Grup di atas
+            const onlineA = a.isOnline ? 1 : 0;
+            const onlineB = b.isOnline ? 1 : 0;
+            if (onlineB !== onlineA) return onlineB - onlineA;
             
             const timeA = a.lastSeen ? new Date(a.lastSeen).getTime() : 0;
             const timeB = b.lastSeen ? new Date(b.lastSeen).getTime() : 0;
@@ -766,13 +950,12 @@
             if (targetId === MY_UID) return;
 
             const unreadCount = getContactUnread(targetId);
-            const badgeHtml = unreadCount > 0 ? `<span class="contact-badge">${unreadCount}</span>` : '';
-            
+            const isUnread = unreadCount > 0;
             const isActive = (activeChatUid === targetId) || (activeRoomId === targetId);
             const initial = (contact.name || 'U').charAt(0).toUpperCase();
             
             const li = document.createElement('li');
-            li.className = `contact-item ${isActive ? 'active' : ''}`;
+            li.className = `contact-item ${isActive ? 'active' : ''} ${isUnread ? 'unread' : ''}`;
             li.onclick = () => openChat(targetId, contact.name, isGroup);
             
             const isSystemBot = (targetId === 'SYSTEM_BOT');
@@ -784,21 +967,29 @@
                 ? `<span style="position: absolute; bottom: 0; right: 0; width: 10px; height: 10px; background-color: var(--success); border-radius: 50%; border: 2px solid white;"></span>`
                 : '';
 
-            // Format waktu terakhir online
-            let lastMessageText = 'Offline';
-            if (isSystemBot) {
-                lastMessageText = '<span style="color:#f59e0b; font-weight:600;">Notifikasi Pendaftaran</span>';
+            // Preview pesan terakhir atau status online
+            let lastMessageHtml = 'Offline';
+            if (contact.lastMessage) {
+                const prefix = (!isGroup && contact.lastMessageSenderUid === MY_UID) ? 'Anda: ' : '';
+                lastMessageHtml = `${prefix}${formatPreviewText(contact.lastMessage)}`;
+            } else if (isSystemBot) {
+                lastMessageHtml = '<span style="color:#f59e0b; font-weight:600;">Notifikasi Sistem</span>';
             } else if (isGroup) {
-                lastMessageText = 'Grup Obrolan';
+                lastMessageHtml = 'Grup Admin Pusat';
             } else if (contact.isOnline) {
-                lastMessageText = '<span style="color:var(--success);">Online</span>';
+                lastMessageHtml = '<span style="color:var(--success);">Online</span>';
             } else if (contact.lastSeen) {
                 const date = new Date(contact.lastSeen);
                 const isToday = date.toDateString() === new Date().toDateString();
                 const timeStr = date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
                 const dateStr = date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
-                lastMessageText = `Terakhir online: ${isToday ? 'Hari ini ' + timeStr : dateStr}`;
+                lastMessageHtml = `Terakhir online: ${isToday ? 'Hari ini ' + timeStr : dateStr}`;
             }
+
+            const timeLabel = formatContactTime(contact.lastMessageAt);
+            const unreadMetaHtml = isUnread
+                ? `<span class="contact-unread-meta"><span class="contact-unread-tag">Belum dibaca</span><span class="contact-badge">${unreadCount}</span></span>`
+                : '';
 
             li.innerHTML = `
                 <div class="contact-avatar" style="position: relative; background-color: ${avatarColor};">
@@ -806,10 +997,15 @@
                     ${onlineIndicator}
                 </div>
                 <div class="contact-info">
-                    <div class="contact-name">${contact.name || targetId}</div>
-                    <div class="contact-last-message">${lastMessageText}</div>
+                    <div class="contact-row-top">
+                        <div class="contact-name">${formatPreviewText(contact.name || targetId)}</div>
+                        ${timeLabel ? `<span class="contact-time">${timeLabel}</span>` : ''}
+                    </div>
+                    <div class="contact-row-bottom">
+                        <div class="contact-last-msg">${lastMessageHtml}</div>
+                        ${unreadMetaHtml}
+                    </div>
                 </div>
-                ${badgeHtml}
             `;
             
             fragment.appendChild(li);
@@ -865,6 +1061,8 @@
             for (let k in unreadCounts) {
                 if (k.includes(targetId)) delete unreadCounts[k];
             }
+            const targetContact = contacts.find(c => c.uid === targetId);
+            if (targetContact) targetContact.unreadCount = 0;
             renderContacts();
 
             await fetch(`${API_URL}/chat/${VILLAGE_ID}/mark-read`, {
@@ -1095,6 +1293,15 @@
             
             const data = await res.json();
             if (data.success) {
+                // Perbarui preview & waktu pesan terakhir agar obrolan langsung naik ke paling atas
+                const activeTargetId = activeRoomId || activeChatUid;
+                const activeContact = contacts.find(c => c.uid === activeTargetId);
+                if (activeContact) {
+                    activeContact.lastMessage = activeRoomId ? `${MY_NAME}: ${text}` : text;
+                    activeContact.lastMessageAt = new Date().toISOString();
+                    activeContact.lastMessageSenderUid = MY_UID;
+                    renderContacts();
+                }
                 // Segera tarik pesan baru setelah berhasil kirim
                 fetchMessages(true);
             } else {
