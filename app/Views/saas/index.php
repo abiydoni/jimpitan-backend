@@ -1137,10 +1137,11 @@
                     const durText = inv.durationMonths && inv.durationMonths >= 12 ? `${inv.durationMonths/12} Thn` : `${inv.durationMonths||1} Bln`;
                     const planBadge = inv.planName ? `<br><span class="status-badge" style="background:#f3f4f6;color:#4b5563;font-size:0.7rem;margin-top:4px;">${inv.planName} (${durText})</span>` : '';
                     
-                    let approveBtn = `<span style="color:#9ca3af;font-size:0.8rem;">—</span>`;
+                    let actionBtn = '';
                     if (inv.status === 'PENDING_VERIFICATION') {
-                        const proofStr = inv.paymentProof ? encodeURIComponent(inv.paymentProof) : '';
-                        approveBtn = `<button class="btn-icon edit" onclick="viewProof('${inv.id}', '${proofStr}')"><i class="fa-solid fa-eye"></i> Cek Bukti</button>`;
+                        actionBtn = `<button class="btn-icon edit" onclick="viewInvoiceDetail('${inv.id}')" title="Verifikasi & Cek Bukti"><i class="fa-solid fa-eye"></i> Cek Bukti</button>`;
+                    } else {
+                        actionBtn = `<button class="btn-icon" style="color:#4f46e5; border-color:#c7d2fe; background:#eef2ff;" onclick="viewInvoiceDetail('${inv.id}')" title="Lihat Detail & Bukti"><i class="fa-solid fa-file-invoice"></i> Detail &amp; Bukti</button>`;
                     }
                     
                     const deleteBtn = `<button class="btn-icon del" onclick="deleteInvoiceItem('${inv.id}')" title="Hapus Tagihan"><i class="fa-solid fa-trash"></i></button>`;
@@ -1150,7 +1151,7 @@
                         <td style="font-weight:700;color:#4f46e5;">Rp ${amount}</td>
                         <td style="font-size:0.825rem;">${period}</td>
                         <td>${badge}</td>
-                        <td style="display:flex; gap:0.4rem;">${approveBtn} ${deleteBtn}</td>
+                        <td style="display:flex; gap:0.4rem;">${actionBtn} ${deleteBtn}</td>
                     </tr>`;
                 }).join('');
             } else {
@@ -1159,36 +1160,222 @@
         } catch(e) { console.error(e); }
     }
 
-    function viewProof(id, proofStr) {
-        let proof = decodeURIComponent(proofStr);
-        if (!proof) {
-            showAlert('Peringatan', 'Tidak ada foto bukti pembayaran.', 'info');
-            return;
-        }
-        
+    function escapeInvoiceHtml(str) {
+        return String(str ?? '').replace(/[&<>"']/g, s => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[s]));
+    }
+
+    function normalizeProofSrc(rawProof) {
+        if (!rawProof) return '';
+        let proof = String(rawProof).trim();
+        if (!proof) return '';
         if (!proof.startsWith('http') && !proof.startsWith('data:image')) {
             proof = 'data:image/jpeg;base64,' + proof;
         }
-        
-        // Buat modal dinamis untuk lihat bukti
+        return proof;
+    }
+
+    function formatInvoiceDateTime(dateVal) {
+        if (!dateVal) return '—';
+        const d = new Date(dateVal);
+        if (isNaN(d.getTime())) return '—';
+        return d.toLocaleString('id-ID', {
+            day: '2-digit', month: 'short', year: 'numeric',
+            hour: '2-digit', minute: '2-digit'
+        });
+    }
+
+    function viewInvoiceDetail(id) {
+        const inv = invoicesData.find(x => String(x.id) === String(id));
+        if (!inv) {
+            showAlert('Error', 'Data tagihan tidak ditemukan. Coba muat ulang halaman.', 'error');
+            return;
+        }
+
+        let statusBadge = `<span class="status-badge badge-inactive">EXPIRED</span>`;
+        if (inv.status === 'PAID') statusBadge = `<span class="status-badge badge-paid"><i class="fa-solid fa-circle-check"></i> LUNAS</span>`;
+        else if (inv.status === 'PENDING_VERIFICATION') statusBadge = `<span class="status-badge badge-pending"><i class="fa-solid fa-clock"></i> MENUNGGU VERIFIKASI</span>`;
+        else if (inv.status === 'UNPAID') statusBadge = `<span class="status-badge" style="background:#fee2e2;color:#ef4444;"><i class="fa-solid fa-times"></i> BELUM BAYAR</span>`;
+
+        const vName = escapeInvoiceHtml(inv.village ? inv.village.name : (inv.villageId || '—'));
+        const durText = inv.durationMonths && inv.durationMonths >= 12 ? `${inv.durationMonths / 12} Tahun` : `${inv.durationMonths || 1} Bulan`;
+        const planLabel = escapeInvoiceHtml(inv.planName ? `${inv.planName} (${durText})` : durText);
+        const baseAmt = parseInt(inv.baseAmount || 0).toLocaleString('id-ID');
+        const kkAmt = parseInt(inv.kkAmount || 0).toLocaleString('id-ID');
+        const taxAmt = parseInt(inv.taxAmount || 0).toLocaleString('id-ID');
+        const taxPct = inv.taxPercentage != null ? parseFloat(inv.taxPercentage) : 0;
+        const totalAmt = parseInt(inv.totalAmount || 0).toLocaleString('id-ID');
+        const kkCount = parseInt(inv.kkCount || 0);
+        const createdStr = formatInvoiceDateTime(inv.createdAt);
+        const dueStr = formatInvoiceDateTime(inv.dueDate);
+        const updatedStr = formatInvoiceDateTime(inv.updatedAt);
+
+        const proofSrc = normalizeProofSrc(inv.paymentProof);
+
+        let proofSectionHtml = `
+            <div style="background:#f9fafb; border:1px dashed #d1d5db; border-radius:0.75rem; padding:1.25rem; text-align:center; color:#9ca3af; font-size:0.82rem;">
+                <i class="fa-solid fa-image" style="font-size:1.5rem; margin-bottom:0.4rem; display:block; opacity:0.5;"></i>
+                Belum ada foto bukti transfer yang diunggah.
+            </div>
+        `;
+        if (proofSrc) {
+            proofSectionHtml = `
+                <div style="background:#f9fafb; border:1px solid #e5e7eb; border-radius:0.75rem; padding:0.75rem; text-align:center;">
+                    <img id="inv-proof-img-${inv.id}" src="${proofSrc}"
+                         style="max-width:100%; max-height:300px; object-fit:contain; border-radius:8px; cursor:zoom-in; display:block; margin:0 auto;"
+                         onclick="zoomImage(this.src)"
+                         onerror="this.onerror=null; this.style.display='none'; const p=document.createElement('p'); p.style.color='#ef4444'; p.style.fontSize='0.8rem'; p.style.margin='0.5rem 0'; p.textContent='Format gambar tidak didukung atau gagal dimuat.'; this.parentNode.insertBefore(p, this.nextSibling);"
+                         title="Klik untuk memperbesar" />
+                    <div style="display:flex; justify-content:center; gap:0.5rem; margin-top:0.75rem; flex-wrap:wrap;">
+                        <button type="button" class="btn-sec" style="padding:0.35rem 0.75rem; font-size:0.78rem; display:inline-flex; align-items:center; gap:0.35rem;" onclick="zoomProofById('${inv.id}')">
+                            <i class="fa-solid fa-magnifying-glass-plus"></i> Perbesar (Zoom)
+                        </button>
+                        <button type="button" class="btn-sec" style="padding:0.35rem 0.75rem; font-size:0.78rem; color:#4f46e5; border-color:#c7d2fe; background:#eef2ff; display:inline-flex; align-items:center; gap:0.35rem;" onclick="downloadProof('${inv.id}')">
+                            <i class="fa-solid fa-download"></i> Download Bukti
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        const verifyActionsHtml = inv.status === 'PENDING_VERIFICATION' ? `
+            <div style="display:flex; gap:0.5rem;">
+                <button class="btn-sec" style="color:#ef4444; border-color:#fecaca; background:#fff5f5;" onclick="rejectInvoice('${inv.id}'); this.closest('.modal-backdrop').remove()"><i class="fa-solid fa-times"></i> Tolak</button>
+                <button class="btn-prim" onclick="approveInvoice('${inv.id}'); this.closest('.modal-backdrop').remove()"><i class="fa-solid fa-check"></i> Approve (Lunas)</button>
+            </div>
+        ` : '';
+
         const m = document.createElement('div');
         m.className = 'modal-backdrop open';
+        m.addEventListener('click', e => { if (e.target === m) m.remove(); });
         m.innerHTML = `
-            <div class="modal-box" style="max-width:400px; text-align:center;">
-                <div class="modal-head"><h3>Bukti Pembayaran</h3><button class="modal-close" onclick="this.closest('.modal-backdrop').remove()"><i class="fa-solid fa-xmark"></i></button></div>
-                <div class="modal-body">
-                    <img src="${proof}" style="max-width:100%; border-radius:8px; margin-bottom:1rem; cursor:zoom-in;" onclick="zoomImage(this.src)" onerror="this.onerror=null; this.src=''; this.alt='Format gambar tidak didukung atau rusak'; this.style.display='none'; const p=document.createElement('p'); p.style.color='red'; p.textContent='Gagal memuat gambar bukti.'; this.parentNode.appendChild(p);" title="Klik untuk memperbesar" />
+            <div class="modal-box" style="max-width:520px;">
+                <div class="modal-head">
+                    <h3>
+                        <span class="modal-icon"><i class="fa-solid fa-file-invoice-dollar"></i></span>
+                        <span>Detail Tagihan #${escapeInvoiceHtml(inv.id)}</span>
+                    </h3>
+                    <button class="modal-close" onclick="this.closest('.modal-backdrop').remove()"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="modal-body" style="padding-top:1rem; padding-bottom:1rem;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem; padding-bottom:0.75rem; border-bottom:1px solid #f1f5f9;">
+                        <div>
+                            <div style="font-weight:700; font-size:0.98rem; color:#1f2937;">${vName}</div>
+                            <div style="font-size:0.78rem; color:#6b7280; margin-top:2px;">${planLabel}</div>
+                        </div>
+                        <div>${statusBadge}</div>
+                    </div>
+
+                    <div style="background:#f8fafc; border:1px solid #e5e7eb; border-radius:0.75rem; padding:0.85rem 1rem; margin-bottom:1rem; font-size:0.82rem;">
+                        <div style="display:flex; justify-content:space-between; margin-bottom:0.35rem; color:#4b5563;">
+                            <span>Harga Dasar Paket</span>
+                            <span style="font-weight:600; color:#1f2937;">Rp ${baseAmt}</span>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:0.35rem; color:#4b5563;">
+                            <span>Biaya Warga (${kkCount} KK)</span>
+                            <span style="font-weight:600; color:#1f2937;">Rp ${kkAmt}</span>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:0.5rem; color:#4b5563;">
+                            <span>Pajak / PPN (${taxPct}%)</span>
+                            <span style="font-weight:600; color:#1f2937;">Rp ${taxAmt}</span>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; padding-top:0.5rem; border-top:1px dashed #cbd5e1; font-size:0.95rem; font-weight:700; color:#4f46e5;">
+                            <span>Total Tagihan</span>
+                            <span>Rp ${totalAmt}</span>
+                        </div>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:0.5rem; margin-bottom:1rem; font-size:0.73rem;">
+                        <div style="background:#ffffff; border:1px solid #f1f5f9; border-radius:0.5rem; padding:0.5rem 0.65rem;">
+                            <div style="color:#9ca3af; margin-bottom:2px;">Dibuat</div>
+                            <div style="font-weight:600; color:#374151;">${createdStr}</div>
+                        </div>
+                        <div style="background:#ffffff; border:1px solid #f1f5f9; border-radius:0.5rem; padding:0.5rem 0.65rem;">
+                            <div style="color:#9ca3af; margin-bottom:2px;">Jatuh Tempo</div>
+                            <div style="font-weight:600; color:#374151;">${dueStr}</div>
+                        </div>
+                        <div style="background:#ffffff; border:1px solid #f1f5f9; border-radius:0.5rem; padding:0.5rem 0.65rem;">
+                            <div style="color:#9ca3af; margin-bottom:2px;">Update Terakhir</div>
+                            <div style="font-weight:600; color:#374151;">${updatedStr}</div>
+                        </div>
+                    </div>
+
+                    <div style="font-size:0.78rem; font-weight:700; color:#374151; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:0.45rem;">
+                        <i class="fa-solid fa-receipt" style="color:#4f46e5; margin-right:0.3rem;"></i> Bukti Transfer
+                    </div>
+                    ${proofSectionHtml}
                 </div>
                 <div class="modal-foot" style="justify-content:space-between;">
                     <button class="btn-sec" onclick="this.closest('.modal-backdrop').remove()">Tutup</button>
-                    <div style="display:flex; gap:0.5rem;">
-                        <button class="btn-sec" style="color:var(--danger); border-color:var(--danger);" onclick="rejectInvoice('${id}'); this.closest('.modal-backdrop').remove()"><i class="fa-solid fa-times"></i> Tolak</button>
-                        <button class="btn-prim" onclick="approveInvoice('${id}'); this.closest('.modal-backdrop').remove()"><i class="fa-solid fa-check"></i> Approve (Lunas)</button>
-                    </div>
+                    ${verifyActionsHtml}
                 </div>
             </div>
         `;
         document.body.appendChild(m);
+    }
+
+    // Alias backward-compatible
+    function viewProof(id) {
+        viewInvoiceDetail(id);
+    }
+
+    function zoomProofById(id) {
+        const inv = invoicesData.find(x => String(x.id) === String(id));
+        const proofSrc = inv ? normalizeProofSrc(inv.paymentProof) : '';
+        if (!proofSrc) {
+            showAlert('Peringatan', 'Foto bukti pembayaran tidak tersedia.', 'info');
+            return;
+        }
+        zoomImage(proofSrc);
+    }
+
+    async function downloadProof(id) {
+        const inv = invoicesData.find(x => String(x.id) === String(id));
+        const proofSrc = inv ? normalizeProofSrc(inv.paymentProof) : '';
+        if (!proofSrc) {
+            showAlert('Peringatan', 'Tidak ada foto bukti pembayaran untuk diunduh.', 'info');
+            return;
+        }
+
+        const vSlug = (inv.village && inv.village.name ? inv.village.name : inv.villageId || 'desa')
+            .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+        try {
+            let ext = 'jpg';
+            let downloadUrl = proofSrc;
+            let revokeAfter = false;
+
+            if (proofSrc.startsWith('data:image/')) {
+                const match = proofSrc.match(/^data:image\/([a-zA-Z0-9+.-]+);/);
+                if (match && match[1]) {
+                    ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
+                }
+            } else if (proofSrc.startsWith('http')) {
+                const resp = await fetch(proofSrc);
+                const blob = await resp.blob();
+                if (blob.type && blob.type.startsWith('image/')) {
+                    const mimeExt = blob.type.split('/')[1];
+                    ext = mimeExt === 'jpeg' ? 'jpg' : mimeExt;
+                }
+                downloadUrl = URL.createObjectURL(blob);
+                revokeAfter = true;
+            }
+
+            const a = document.createElement('a');
+            a.href = downloadUrl;
+            a.download = `bukti-transfer-inv-${inv.id}-${vSlug}.${ext}`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+
+            if (revokeAfter) {
+                setTimeout(() => URL.revokeObjectURL(downloadUrl), 2000);
+            }
+        } catch (e) {
+            // Fallback jika CORS memblokir fetch URL eksternal
+            window.open(proofSrc, '_blank', 'noopener');
+        }
     }
 
     function zoomImage(src) {
@@ -1204,8 +1391,17 @@
         lb.style.justifyContent = 'center';
         lb.style.alignItems = 'center';
         lb.style.cursor = 'zoom-out';
-        lb.innerHTML = '<img src="' + src + '" style="max-width:95%; max-height:95%; object-fit:contain;" />';
-        lb.onclick = () => lb.remove();
+        lb.innerHTML = `
+            <button type="button" aria-label="Tutup" style="position:fixed;top:16px;right:20px;width:40px;height:40px;border-radius:50%;border:none;background:rgba(255,255,255,0.18);color:#fff;font-size:1.2rem;cursor:pointer;display:flex;align-items:center;justify-content:center;"><i class="fa-solid fa-xmark"></i></button>
+            <img src="${src}" style="max-width:95%; max-height:92%; object-fit:contain; border-radius:6px;" />
+        `;
+        const closeLb = () => {
+            document.removeEventListener('keydown', onEsc);
+            lb.remove();
+        };
+        const onEsc = (e) => { if (e.key === 'Escape') closeLb(); };
+        document.addEventListener('keydown', onEsc);
+        lb.onclick = closeLb;
         document.body.appendChild(lb);
     }
 
