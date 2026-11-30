@@ -1143,7 +1143,8 @@
                     } else {
                         actionBtn = `<button class="btn-icon" style="color:#4f46e5; border-color:#c7d2fe; background:#eef2ff;" onclick="viewInvoiceDetail('${inv.id}')" title="Lihat Detail & Bukti"><i class="fa-solid fa-file-invoice"></i> Detail &amp; Bukti</button>`;
                     }
-                    
+
+                    const resendBtn = `<button class="btn-icon ok" onclick="resendInvoiceNotification('${inv.id}')" title="Kirim Ulang Notifikasi Chat ke Admin & User"><i class="fa-solid fa-bell"></i> Kirim Notif</button>`;
                     const deleteBtn = `<button class="btn-icon del" onclick="deleteInvoiceItem('${inv.id}')" title="Hapus Tagihan"><i class="fa-solid fa-trash"></i></button>`;
                     
                     return `<tr>
@@ -1151,7 +1152,7 @@
                         <td style="font-weight:700;color:#4f46e5;">Rp ${amount}</td>
                         <td style="font-size:0.825rem;">${period}</td>
                         <td>${badge}</td>
-                        <td style="display:flex; gap:0.4rem;">${actionBtn} ${deleteBtn}</td>
+                        <td style="display:flex; gap:0.4rem; flex-wrap:wrap;">${actionBtn} ${resendBtn} ${deleteBtn}</td>
                     </tr>`;
                 }).join('');
             } else {
@@ -1306,8 +1307,11 @@
                     </div>
                     ${proofSectionHtml}
                 </div>
-                <div class="modal-foot" style="justify-content:space-between;">
-                    <button class="btn-sec" onclick="this.closest('.modal-backdrop').remove()">Tutup</button>
+                <div class="modal-foot" style="justify-content:space-between; flex-wrap:wrap;">
+                    <div style="display:flex; gap:0.5rem;">
+                        <button class="btn-sec" onclick="this.closest('.modal-backdrop').remove()">Tutup</button>
+                        <button class="btn-sec" style="color:#10b981; border-color:#a7f3d0; background:#f0fdf4;" onclick="resendInvoiceNotification('${inv.id}')"><i class="fa-solid fa-bell"></i> Kirim Ulang Notif</button>
+                    </div>
                     ${verifyActionsHtml}
                 </div>
             </div>
@@ -1598,6 +1602,58 @@
             if (r.success) { showToast('Ditolak', 'Bukti pembayaran ditolak.'); loadInvoices(); }
             else showAlert('Gagal', r.message, 'error');
         } catch(e) { showAlert('Kesalahan', 'Kesalahan jaringan.', 'error'); }
+    }
+
+    async function resendInvoiceNotification(id) {
+        const inv = invoicesData.find(x => String(x.id) === String(id));
+        const vName = inv && inv.village ? inv.village.name : 'desa terkait';
+        const status = inv ? inv.status : '';
+
+        let desc = `Kirim ulang notifikasi chat tagihan #${id} (${vName}) ke Admin Pusat & pengurus desa?`;
+        if (status === 'PAID') {
+            desc = `Kirim ulang notifikasi chat status LUNAS (Disetujui) untuk ${vName} ke Admin Pusat & pengurus desa?`;
+        } else if (status === 'PENDING_VERIFICATION') {
+            desc = `Kirim ulang notifikasi chat pembayaran Menunggu Verifikasi untuk ${vName} ke Admin Pusat & pengurus desa?`;
+        } else if (status === 'UNPAID') {
+            desc = `Kirim notifikasi chat Pengingat Tagihan Belum Bayar untuk ${vName} ke Admin Pusat & pengurus desa?`;
+        } else if (status === 'EXPIRED') {
+            desc = `Kirim notifikasi chat Tagihan Kedaluwarsa untuk ${vName} ke Admin Pusat & pengurus desa?`;
+        }
+
+        const result = await Swal.fire({
+            title: 'Kirim Ulang Notifikasi?',
+            text: desc,
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: 'Ya, Kirim Notifikasi',
+            cancelButtonText: 'Batal'
+        });
+        if (!result.isConfirmed) return;
+
+        try {
+            Swal.fire({
+                title: 'Mengirim Notifikasi...',
+                allowOutsideClick: false,
+                didOpen: () => Swal.showLoading()
+            });
+
+            const res = await fetch(`${API_URL}/saas/invoices/${id}/resend-notification`, {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${getFirebaseToken()}` }
+            });
+            const r = await res.json();
+            Swal.close();
+
+            if (r.success) {
+                showToast('Notifikasi Terkirim', r.message || 'Notifikasi chat berhasil dikirim ulang.');
+                if (typeof fetchGlobalUnread === 'function') fetchGlobalUnread();
+            } else {
+                showAlert('Gagal', r.message || 'Gagal mengirim ulang notifikasi.', 'error');
+            }
+        } catch(e) {
+            Swal.close();
+            showAlert('Kesalahan', 'Kesalahan jaringan saat mengirim notifikasi.', 'error');
+        }
     }
 
     async function deleteInvoiceItem(id) {
