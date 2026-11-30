@@ -1379,29 +1379,181 @@
     }
 
     function zoomImage(src) {
+        let scale = 1;
+        let rotation = 0;
+        let posX = 0;
+        let posY = 0;
+        let isDragging = false;
+        let didDrag = false;
+        let startX = 0;
+        let startY = 0;
+
+        const MIN_SCALE = 0.5;
+        const MAX_SCALE = 5;
+        const STEP = 0.5;
+
         const lb = document.createElement('div');
-        lb.style.position = 'fixed';
-        lb.style.top = '0';
-        lb.style.left = '0';
-        lb.style.width = '100vw';
-        lb.style.height = '100vh';
-        lb.style.backgroundColor = 'rgba(0,0,0,0.9)';
-        lb.style.zIndex = '99999';
-        lb.style.display = 'flex';
-        lb.style.justifyContent = 'center';
-        lb.style.alignItems = 'center';
-        lb.style.cursor = 'zoom-out';
+        lb.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;background:rgba(10,12,20,0.92);z-index:99999;display:flex;flex-direction:column;justify-content:center;align-items:center;overflow:hidden;user-select:none;-webkit-user-select:none;';
+
         lb.innerHTML = `
-            <button type="button" aria-label="Tutup" style="position:fixed;top:16px;right:20px;width:40px;height:40px;border-radius:50%;border:none;background:rgba(255,255,255,0.18);color:#fff;font-size:1.2rem;cursor:pointer;display:flex;align-items:center;justify-content:center;"><i class="fa-solid fa-xmark"></i></button>
-            <img src="${src}" style="max-width:95%; max-height:92%; object-fit:contain; border-radius:6px;" />
+            <div style="position:fixed;top:16px;right:20px;z-index:100001;display:flex;gap:8px;">
+                <button type="button" data-action="close" aria-label="Tutup" title="Tutup (Esc)" style="width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.14);color:#fff;font-size:1.15rem;cursor:pointer;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(6px);"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+
+            <div data-role="stage" style="width:100%;height:100%;display:flex;justify-content:center;align-items:center;overflow:hidden;cursor:zoom-in;">
+                <img data-role="img" src="${src}" draggable="false" style="max-width:90vw;max-height:80vh;object-fit:contain;border-radius:6px;transform-origin:center center;transition:transform 0.15s ease;will-change:transform;box-shadow:0 12px 40px rgba(0,0,0,0.5);" />
+            </div>
+
+            <div data-role="toolbar" style="position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:100001;display:flex;align-items:center;gap:6px;background:rgba(20,24,36,0.88);border:1px solid rgba(255,255,255,0.18);padding:6px 10px;border-radius:9999px;backdrop-filter:blur(8px);box-shadow:0 8px 24px rgba(0,0,0,0.4);">
+                <button type="button" data-action="zoom-out" title="Perkecil (-)" style="width:34px;height:34px;border-radius:50%;border:none;background:rgba(255,255,255,0.12);color:#fff;font-size:0.9rem;cursor:pointer;display:flex;align-items:center;justify-content:center;"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
+                <button type="button" data-action="reset" data-role="pct" title="Reset Zoom (0)" style="min-width:58px;height:34px;padding:0 10px;border-radius:9999px;border:none;background:rgba(255,255,255,0.08);color:#fff;font-size:0.82rem;font-weight:700;cursor:pointer;font-family:inherit;">100%</button>
+                <button type="button" data-action="zoom-in" title="Perbesar (+)" style="width:34px;height:34px;border-radius:50%;border:none;background:rgba(79,70,229,0.9);color:#fff;font-size:0.9rem;cursor:pointer;display:flex;align-items:center;justify-content:center;"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
+                <span style="width:1px;height:20px;background:rgba(255,255,255,0.18);margin:0 2px;"></span>
+                <button type="button" data-action="rotate" title="Putar 90° (R)" style="width:34px;height:34px;border-radius:50%;border:none;background:rgba(255,255,255,0.12);color:#fff;font-size:0.9rem;cursor:pointer;display:flex;align-items:center;justify-content:center;"><i class="fa-solid fa-rotate-right"></i></button>
+                <button type="button" data-action="reset" title="Reset Tampilan (0)" style="height:34px;padding:0 12px;border-radius:9999px;border:none;background:rgba(255,255,255,0.12);color:#fff;font-size:0.78rem;font-weight:600;cursor:pointer;font-family:inherit;">Reset</button>
+            </div>
         `;
-        const closeLb = () => {
-            document.removeEventListener('keydown', onEsc);
-            lb.remove();
+
+        const stage = lb.querySelector('[data-role="stage"]');
+        const img = lb.querySelector('[data-role="img"]');
+        const pctLabel = lb.querySelector('[data-role="pct"]');
+        const toolbar = lb.querySelector('[data-role="toolbar"]');
+
+        function applyTransform(smooth = true) {
+            img.style.transition = smooth ? 'transform 0.15s ease' : 'none';
+            img.style.transform = `translate(${posX}px, ${posY}px) scale(${scale}) rotate(${rotation}deg)`;
+            pctLabel.textContent = Math.round(scale * 100) + '%';
+            stage.style.cursor = isDragging ? 'grabbing' : (scale > 1 ? 'grab' : 'zoom-in');
+        }
+
+        function setZoom(nextScale) {
+            const clamped = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round(nextScale * 100) / 100));
+            scale = clamped;
+            if (scale <= 1) {
+                posX = 0;
+                posY = 0;
+            }
+            applyTransform(true);
+        }
+
+        function resetView() {
+            scale = 1;
+            rotation = 0;
+            posX = 0;
+            posY = 0;
+            applyTransform(true);
+        }
+
+        // Toolbar & close clicks
+        lb.addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-action]');
+            if (btn) {
+                e.stopPropagation();
+                const action = btn.getAttribute('data-action');
+                if (action === 'close') closeLb();
+                else if (action === 'zoom-in') setZoom(scale + STEP);
+                else if (action === 'zoom-out') setZoom(scale - STEP);
+                else if (action === 'rotate') { rotation = (rotation + 90) % 360; applyTransform(true); }
+                else if (action === 'reset') resetView();
+                return;
+            }
+            if (e.target.closest('[data-role="toolbar"]')) return;
+            if (didDrag) { didDrag = false; return; }
+            if (e.target === stage || e.target === lb) {
+                closeLb();
+            }
+        });
+
+        // Klik gambar langsung: zoom bertahap (1x -> 2x -> 3x -> 4x -> 1x)
+        img.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (didDrag) { didDrag = false; return; }
+            if (scale < 2) setZoom(2);
+            else if (scale < 3) setZoom(3);
+            else if (scale < 4) setZoom(4);
+            else resetView();
+        });
+
+        // Scroll mouse untuk zoom in / zoom out
+        stage.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.35 : -0.35;
+            setZoom(scale + delta);
+        }, { passive: false });
+
+        // Drag / geser gambar saat sudah di-zoom (mouse)
+        const onMouseDown = (e) => {
+            if (scale <= 1 || e.button !== 0) return;
+            isDragging = true;
+            didDrag = false;
+            startX = e.clientX - posX;
+            startY = e.clientY - posY;
+            applyTransform(false);
         };
-        const onEsc = (e) => { if (e.key === 'Escape') closeLb(); };
-        document.addEventListener('keydown', onEsc);
-        lb.onclick = closeLb;
+        const onMouseMove = (e) => {
+            if (!isDragging) return;
+            const nx = e.clientX - startX;
+            const ny = e.clientY - startY;
+            if (Math.abs(nx - posX) > 3 || Math.abs(ny - posY) > 3) didDrag = true;
+            posX = nx;
+            posY = ny;
+            applyTransform(false);
+        };
+        const onMouseUp = () => {
+            if (!isDragging) return;
+            isDragging = false;
+            applyTransform(false);
+        };
+
+        // Drag / geser gambar untuk layar sentuh (HP)
+        const onTouchStart = (e) => {
+            if (e.touches.length === 1 && scale > 1) {
+                isDragging = true;
+                didDrag = false;
+                startX = e.touches[0].clientX - posX;
+                startY = e.touches[0].clientY - posY;
+                applyTransform(false);
+            }
+        };
+        const onTouchMove = (e) => {
+            if (!isDragging || e.touches.length !== 1) return;
+            e.preventDefault();
+            const nx = e.touches[0].clientX - startX;
+            const ny = e.touches[0].clientY - startY;
+            if (Math.abs(nx - posX) > 3 || Math.abs(ny - posY) > 3) didDrag = true;
+            posX = nx;
+            posY = ny;
+            applyTransform(false);
+        };
+        const onTouchEnd = () => {
+            if (!isDragging) return;
+            isDragging = false;
+            applyTransform(false);
+        };
+
+        img.addEventListener('mousedown', onMouseDown);
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('mouseup', onMouseUp);
+        img.addEventListener('touchstart', onTouchStart, { passive: true });
+        img.addEventListener('touchmove', onTouchMove, { passive: false });
+        img.addEventListener('touchend', onTouchEnd);
+
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') closeLb();
+            else if (e.key === '+' || e.key === '=') setZoom(scale + STEP);
+            else if (e.key === '-' || e.key === '_') setZoom(scale - STEP);
+            else if (e.key === '0') resetView();
+            else if (e.key === 'r' || e.key === 'R') { rotation = (rotation + 90) % 360; applyTransform(true); }
+        };
+        document.addEventListener('keydown', onKeyDown);
+
+        function closeLb() {
+            document.removeEventListener('keydown', onKeyDown);
+            window.removeEventListener('mousemove', onMouseMove);
+            window.removeEventListener('mouseup', onMouseUp);
+            lb.remove();
+        }
+
         document.body.appendChild(lb);
     }
 
