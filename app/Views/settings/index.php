@@ -57,6 +57,127 @@
         box-shadow: 0 1px 3px rgba(79, 70, 229, 0.25);
     }
 
+    .settings-tab-btn.active-admin {
+        background-color: #d97706;
+        color: #ffffff;
+        border-color: #d97706;
+        box-shadow: 0 1px 3px rgba(217, 119, 6, 0.28);
+    }
+
+    .header-admin {
+        background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+        border-bottom: 1px solid #fde68a;
+    }
+
+    .btn-submit-admin {
+        padding: 0.42rem 1.2rem;
+        border-radius: 0.4rem;
+        background-color: #d97706;
+        color: #ffffff;
+        border: none;
+        font-weight: 700;
+        font-size: 0.8rem;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        transition: background-color 0.15s;
+    }
+
+    .btn-submit-admin:hover {
+        background-color: #b45309;
+    }
+
+    .admin-table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .admin-table th {
+        background: #f8fafc;
+        padding: 0.55rem 0.7rem;
+        text-align: left;
+        font-size: 0.7rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #64748b;
+        border-bottom: 1px solid #e2e8f0;
+    }
+
+    .admin-table td {
+        padding: 0.55rem 0.7rem;
+        font-size: 0.8rem;
+        border-bottom: 1px solid #f1f5f9;
+        vertical-align: middle;
+    }
+
+    .admin-table tr:last-child td {
+        border-bottom: none;
+    }
+
+    .admin-sw {
+        position: relative;
+        display: inline-block;
+        width: 36px;
+        height: 20px;
+    }
+
+    .admin-sw input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+    }
+
+    .admin-sw-slider {
+        position: absolute;
+        cursor: pointer;
+        inset: 0;
+        background: #cbd5e1;
+        border-radius: 9999px;
+        transition: 0.2s;
+    }
+
+    .admin-sw-slider:before {
+        content: '';
+        position: absolute;
+        height: 14px;
+        width: 14px;
+        left: 3px;
+        bottom: 3px;
+        background: #fff;
+        border-radius: 50%;
+        transition: 0.2s;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+    }
+
+    .admin-sw input:checked + .admin-sw-slider {
+        background: #d97706;
+    }
+
+    .admin-sw.notif input:checked + .admin-sw-slider {
+        background: #16a34a;
+    }
+
+    .admin-sw input:checked + .admin-sw-slider:before {
+        transform: translateX(16px);
+    }
+
+    .admin-sw input:disabled + .admin-sw-slider {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
+    .admin-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        font-size: 0.68rem;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 9999px;
+    }
+
     /* Card Full Width */
     .settings-card {
         width: 100%;
@@ -219,13 +340,16 @@
         </p>
     </div>
 
-    <!-- Hanya 2 Tab Navigasi -->
+    <!-- Tab Navigasi -->
     <div class="settings-tabs">
         <button type="button" id="tab-btn-wa" onclick="switchSettingsTab('wa')" class="settings-tab-btn active-wa">
             <span>💬</span> Notifikasi WhatsApp Group (Telebot)
         </button>
         <button type="button" id="tab-btn-version" onclick="switchSettingsTab('version')" class="settings-tab-btn">
             <span>📱</span> Google Play Store
+        </button>
+        <button type="button" id="tab-btn-admin" onclick="switchSettingsTab('admin')" class="settings-tab-btn">
+            <span>👑</span> Akses Super Admin &amp; Notifikasi
         </button>
     </div>
 
@@ -468,6 +592,116 @@
             </div>
         </div>
     </div>
+
+    <!-- ========================================================================= -->
+    <!-- 3. TAB KONTEN: AKSES SUPER ADMIN & PENERIMA NOTIFIKASI PUSAT              -->
+    <!-- ========================================================================= -->
+    <div id="tab-content-admin" style="display: none; width: 100%;">
+        <!-- Card Tambah Pengguna -->
+        <div class="settings-card">
+            <div class="settings-card-header header-admin">
+                <div style="display: flex; align-items: center; gap: 0.6rem;">
+                    <div style="width: 32px; height: 32px; border-radius: 8px; background: #d97706; color: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 1rem;">
+                        👑
+                    </div>
+                    <div>
+                        <h2 style="font-size: 1.08rem; font-weight: 700; color: #78350f; margin: 0;">
+                            Pengaturan Akses Super Admin &amp; Notifikasi Pusat
+                        </h2>
+                        <p style="font-size: 0.78rem; color: #92400e; margin: 0.15rem 0 0 0;">
+                            Tambahkan akun pengguna (termasuk akun warga pribadi Anda) untuk mendapatkan hak akses Super Admin dan/atau menerima notifikasi pendaftaran desa baru, pembayaran langganan, serta verifikasi di HP.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="settings-card-body">
+                <form id="admin-access-form" onsubmit="addAdminAccessUser(event)">
+                    <div class="form-row">
+                        <div class="form-col">
+                            <label for="admin-user-search">Cari Pengguna (Nama / Email / Desa)</label>
+                            <input type="text" id="admin-user-search" class="form-input" placeholder="Ketik nama, email, atau nama desa..." oninput="filterAdminCandidates()">
+                            <span class="form-hint" id="admin-candidate-count">Memuat daftar pengguna...</span>
+                        </div>
+                        <div class="form-col" style="flex: 1.4 1 320px;">
+                            <label for="admin-user-select">Pilih Pengguna <span style="color:#ef4444;">*</span></label>
+                            <select id="admin-user-select" class="form-input" required>
+                                <option value="">-- Pilih Pengguna --</option>
+                            </select>
+                            <span class="form-hint">Status &amp; data warga pengguna di desanya tetap aman dan tidak berubah.</span>
+                        </div>
+                    </div>
+
+                    <div class="form-row" style="margin-top: 0.65rem;">
+                        <div class="form-col">
+                            <label style="display:flex; align-items:flex-start; gap:0.55rem; background:#fffbeb; border:1px solid #fde68a; border-radius:0.5rem; padding:0.65rem 0.8rem; cursor:pointer; font-weight:600; color:#78350f;">
+                                <input type="checkbox" id="add-has-superadmin" checked style="margin-top:0.15rem; width:16px; height:16px; accent-color:#d97706;">
+                                <span>
+                                    <span style="display:block; font-size:0.8rem; font-weight:700;">👑 Akses Super Admin</span>
+                                    <span style="display:block; font-size:0.71rem; font-weight:400; color:#92400e; margin-top:2px;">Memberikan role <code>SUPER_ADMIN</code> untuk akses penuh web admin &amp; seluruh menu pusat.</span>
+                                </span>
+                            </label>
+                        </div>
+                        <div class="form-col">
+                            <label style="display:flex; align-items:flex-start; gap:0.55rem; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:0.5rem; padding:0.65rem 0.8rem; cursor:pointer; font-weight:600; color:#14532d;">
+                                <input type="checkbox" id="add-receive-notif" checked style="margin-top:0.15rem; width:16px; height:16px; accent-color:#16a34a;">
+                                <span>
+                                    <span style="display:block; font-size:0.8rem; font-weight:700;">🔔 Terima Notifikasi Chat &amp; Push (FCM)</span>
+                                    <span style="display:block; font-size:0.71rem; font-weight:400; color:#166534; margin-top:2px;">Menerima chat &amp; notifikasi HP saat ada desa baru mendaftar, pembayaran masuk, atau verifikasi—meski login sebagai akun warga.</span>
+                                </span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div style="display:flex; justify-content:flex-end; margin-top:0.75rem;">
+                        <button type="submit" id="btn-add-admin-user" class="btn-submit-admin">
+                            <span>➕</span> Simpan / Tambahkan Pengguna
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Card Daftar Pengguna Aktif -->
+        <div class="settings-card">
+            <div class="settings-card-header" style="background:#f8fafc; border-bottom:1px solid #e2e8f0;">
+                <div>
+                    <h3 style="font-size:0.95rem; font-weight:700; color:#0f172a; margin:0;">
+                        Daftar Pengguna dengan Akses Super Admin / Notifikasi Pusat
+                    </h3>
+                    <p style="font-size:0.74rem; color:#64748b; margin:0.15rem 0 0 0;">
+                        Anda dapat mengaktifkan atau menonaktifkan masing-masing hak akses secara terpisah kapan saja.
+                    </p>
+                </div>
+                <span id="admin-active-badge" class="admin-badge" style="background:#fef3c7; color:#92400e;">0 pengguna</span>
+            </div>
+
+            <div style="overflow-x:auto;">
+                <table class="admin-table">
+                    <thead>
+                        <tr>
+                            <th>Pengguna</th>
+                            <th>Asal Desa</th>
+                            <th style="text-align:center;">Notif HP (FCM)</th>
+                            <th style="text-align:center;">Akses Super Admin</th>
+                            <th style="text-align:center;">Notifikasi Pusat</th>
+                            <th style="text-align:center;">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="admin-access-tbody">
+                        <tr>
+                            <td colspan="6" style="text-align:center; padding:2rem; color:#94a3b8;">Memuat data...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div style="padding:0.75rem 1rem; background:#f8fafc; border-top:1px solid #e2e8f0; font-size:0.74rem; color:#475569; line-height:1.5;">
+                <strong>ℹ️ Cara Kerja Notifikasi di Akun Warga:</strong>
+                Saat akun warga Anda diaktifkan toggle <strong>Notifikasi Pusat</strong>, setiap ada <em>pendaftaran desa baru</em>, <em>unggah bukti pembayaran</em>, atau <em>verifikasi pembayaran</em>, sistem akan otomatis mengirim <strong>Push Notification (FCM)</strong> ke HP Anda beserta pesan di ruang chat <strong>Appsbee Support</strong> pada aplikasi Jimpitan—tanpa perlu logout atau ganti akun.
+            </div>
+        </div>
+    </div>
 </div>
 <?= $this->endSection() ?>
 
@@ -475,23 +709,33 @@
 <script>
     const DEFAULT_PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=jimpitan.appsbee.my.id';
 
-    // Perpindahan 2 Tab
+    // Perpindahan 3 Tab
     function switchSettingsTab(tabName) {
         const btnWa = document.getElementById('tab-btn-wa');
         const btnVersion = document.getElementById('tab-btn-version');
+        const btnAdmin = document.getElementById('tab-btn-admin');
         const contentWa = document.getElementById('tab-content-wa');
         const contentVersion = document.getElementById('tab-content-version');
+        const contentAdmin = document.getElementById('tab-content-admin');
+
+        btnWa.className = 'settings-tab-btn';
+        btnVersion.className = 'settings-tab-btn';
+        if (btnAdmin) btnAdmin.className = 'settings-tab-btn';
+
+        contentWa.style.display = 'none';
+        contentVersion.style.display = 'none';
+        if (contentAdmin) contentAdmin.style.display = 'none';
 
         if (tabName === 'wa') {
             btnWa.className = 'settings-tab-btn active-wa';
-            btnVersion.className = 'settings-tab-btn';
             contentWa.style.display = 'block';
-            contentVersion.style.display = 'none';
         } else if (tabName === 'version') {
-            btnWa.className = 'settings-tab-btn';
             btnVersion.className = 'settings-tab-btn active-version';
-            contentWa.style.display = 'none';
             contentVersion.style.display = 'block';
+        } else if (tabName === 'admin' && contentAdmin) {
+            btnAdmin.className = 'settings-tab-btn active-admin';
+            contentAdmin.style.display = 'block';
+            loadAdminAccessSettings();
         }
     }
 
@@ -696,9 +940,236 @@
         }
     }
 
+    // ==========================================
+    // 3. AKSES SUPER ADMIN & NOTIFIKASI PUSAT
+    // ==========================================
+    let adminAccessList = [];
+    let adminCandidatesList = [];
+
+    function escapeSettingHtml(str) {
+        return String(str ?? '').replace(/[&<>"']/g, s => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[s]));
+    }
+
+    async function loadAdminAccessSettings() {
+        try {
+            const res = await fetch(`<?= base_url('/settings/admin_access') ?>`, { cache: 'no-store' });
+            const json = await res.json();
+
+            if (json.success && json.data) {
+                adminAccessList = json.data.admins || [];
+                adminCandidatesList = json.data.candidates || [];
+                renderAdminAccessTable();
+                filterAdminCandidates();
+            } else {
+                showToast('Gagal', json.message || 'Gagal memuat data akses admin.');
+            }
+        } catch (err) {
+            console.error('Error loadAdminAccessSettings:', err);
+            document.getElementById('admin-access-tbody').innerHTML =
+                `<tr><td colspan="6" style="text-align:center; padding:1.5rem; color:#ef4444;">Gagal memuat data akses admin.</td></tr>`;
+        }
+    }
+
+    function filterAdminCandidates() {
+        const searchEl = document.getElementById('admin-user-search');
+        const selectEl = document.getElementById('admin-user-select');
+        const countEl = document.getElementById('admin-candidate-count');
+        if (!selectEl) return;
+
+        const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
+        const prevSelected = selectEl.value;
+
+        const filtered = adminCandidatesList.filter(u => {
+            if (!q) return true;
+            return (u.name || '').toLowerCase().includes(q)
+                || (u.email || '').toLowerCase().includes(q)
+                || (u.villageName || '').toLowerCase().includes(q);
+        });
+
+        selectEl.innerHTML = `<option value="">-- Pilih Pengguna (${filtered.length} tersedia) --</option>`;
+        filtered.forEach(u => {
+            const opt = document.createElement('option');
+            opt.value = u.uid;
+            const emailPart = u.email ? ` — ${u.email}` : '';
+            const fcmPart = u.hasFcmToken ? ' [HP Siap Notif]' : '';
+            const activeTags = [];
+            if (u.hasSuperAdmin) activeTags.push('Super Admin');
+            if (u.receiveNotif) activeTags.push('Notif');
+            const tagStr = activeTags.length ? ` • (${activeTags.join(' + ')})` : '';
+            opt.textContent = `${u.name}${emailPart} [${u.villageName}]${fcmPart}${tagStr}`;
+            if (u.uid === prevSelected) opt.selected = true;
+            selectEl.appendChild(opt);
+        });
+
+        if (countEl) {
+            countEl.textContent = `Menampilkan ${filtered.length} dari ${adminCandidatesList.length} pengguna terdaftar.`;
+        }
+    }
+
+    function renderAdminAccessTable() {
+        const tbody = document.getElementById('admin-access-tbody');
+        const badge = document.getElementById('admin-active-badge');
+        if (badge) badge.textContent = `${adminAccessList.length} pengguna`;
+
+        if (!adminAccessList.length) {
+            tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:2rem; color:#94a3b8;">Belum ada pengguna tambahan.</td></tr>`;
+            return;
+        }
+
+        tbody.innerHTML = adminAccessList.map(u => {
+            const safeUid = escapeSettingHtml(u.uid);
+            const safeName = escapeSettingHtml(u.name);
+            const safeEmail = escapeSettingHtml(u.email || '—');
+            const safeVillage = escapeSettingHtml(u.villageName || '—');
+
+            const primaryBadge = u.isPrimary
+                ? `<span class="admin-badge" style="background:#fef3c7; color:#92400e; margin-left:0.35rem;">Utama</span>`
+                : '';
+
+            const fcmBadge = u.hasFcmToken
+                ? `<span class="admin-badge" style="background:#dcfce7; color:#15803d;">● Aktif</span>`
+                : `<span class="admin-badge" style="background:#f1f5f9; color:#64748b;">○ Belum Login HP</span>`;
+
+            const disabledAttr = u.isPrimary ? 'disabled title="Akun Super Admin utama selalu aktif"' : '';
+            const removeBtn = u.isPrimary
+                ? `<span style="color:#94a3b8; font-size:0.75rem;">—</span>`
+                : `<button type="button" onclick="removeAdminAccessUser('${safeUid}', '${safeName.replace(/'/g, "\\'")}')" style="padding:0.28rem 0.6rem; border-radius:0.375rem; border:1px solid #fecaca; background:#fff5f5; color:#dc2626; font-size:0.74rem; font-weight:600; cursor:pointer;" title="Cabut semua akses & notifikasi pusat">Hapus</button>`;
+
+            return `
+                <tr>
+                    <td>
+                        <div style="font-weight:700; color:#0f172a;">${safeName}${primaryBadge}</div>
+                        <div style="font-size:0.72rem; color:#64748b;">${safeEmail}</div>
+                    </td>
+                    <td style="font-size:0.76rem; color:#334155;">${safeVillage}</td>
+                    <td style="text-align:center;">${fcmBadge}</td>
+                    <td style="text-align:center;">
+                        <label class="admin-sw">
+                            <input type="checkbox" ${u.hasSuperAdmin ? 'checked' : ''} ${disabledAttr}
+                                   onchange="toggleAdminFlag('${safeUid}', 'hasSuperAdmin', this.checked)">
+                            <span class="admin-sw-slider"></span>
+                        </label>
+                    </td>
+                    <td style="text-align:center;">
+                        <label class="admin-sw notif">
+                            <input type="checkbox" ${u.receiveNotif ? 'checked' : ''} ${disabledAttr}
+                                   onchange="toggleAdminFlag('${safeUid}', 'receiveNotif', this.checked)">
+                            <span class="admin-sw-slider"></span>
+                        </label>
+                    </td>
+                    <td style="text-align:center;">${removeBtn}</td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    async function addAdminAccessUser(e) {
+        e.preventDefault();
+        const uid = document.getElementById('admin-user-select').value;
+        const hasSuperAdmin = document.getElementById('add-has-superadmin').checked;
+        const receiveNotif = document.getElementById('add-receive-notif').checked;
+
+        if (!uid) {
+            showToast('Peringatan', 'Silakan pilih pengguna terlebih dahulu.');
+            return;
+        }
+        if (!hasSuperAdmin && !receiveNotif) {
+            showToast('Peringatan', 'Pilih minimal satu opsi (Akses Super Admin atau Terima Notifikasi).');
+            return;
+        }
+
+        const btn = document.getElementById('btn-add-admin-user');
+        btn.disabled = true;
+        btn.innerHTML = '<span>⏳</span> Menyimpan...';
+
+        try {
+            const res = await fetch(`<?= base_url('/settings/admin_access/save') ?>`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ uid, hasSuperAdmin, receiveNotif })
+            });
+            const json = await res.json();
+            if (json.success) {
+                showToast('Sukses', json.message || 'Pengaturan pengguna berhasil disimpan.');
+                document.getElementById('admin-user-select').value = '';
+                await loadAdminAccessSettings();
+            } else {
+                showToast('Gagal', json.message || 'Gagal menyimpan pengaturan pengguna.');
+            }
+        } catch (err) {
+            showToast('Error', 'Gagal terhubung ke server.');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = '<span>➕</span> Simpan / Tambahkan Pengguna';
+        }
+    }
+
+    async function toggleAdminFlag(uid, field, checked) {
+        const user = adminAccessList.find(u => u.uid === uid);
+        if (!user || user.isPrimary) return;
+
+        const payload = {
+            uid,
+            hasSuperAdmin: field === 'hasSuperAdmin' ? checked : !!user.hasSuperAdmin,
+            receiveNotif:  field === 'receiveNotif'  ? checked : !!user.receiveNotif
+        };
+
+        try {
+            const res = await fetch(`<?= base_url('/settings/admin_access/save') ?>`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            if (json.success) {
+                showToast('Disimpan', json.message || 'Hak akses diperbarui.');
+                await loadAdminAccessSettings();
+            } else {
+                showToast('Gagal', json.message || 'Gagal memperbarui hak akses.');
+                await loadAdminAccessSettings();
+            }
+        } catch (err) {
+            showToast('Error', 'Gagal terhubung ke server.');
+            await loadAdminAccessSettings();
+        }
+    }
+
+    async function removeAdminAccessUser(uid, name) {
+        const confirmRes = await Swal.fire({
+            title: 'Cabut Akses & Notifikasi?',
+            text: `Pengguna "${name}" tidak lagi memiliki akses Super Admin maupun notifikasi pusat. Data warganya di desa tetap aman.`,
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: 'Ya, Cabut',
+            cancelButtonText: 'Batal',
+            confirmButtonColor: '#ef4444'
+        });
+        if (!confirmRes.isConfirmed) return;
+
+        try {
+            const res = await fetch(`<?= base_url('/settings/admin_access/remove') ?>`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ uid })
+            });
+            const json = await res.json();
+            if (json.success) {
+                showToast('Dihapus', json.message || 'Akses berhasil dicabut.');
+                await loadAdminAccessSettings();
+            } else {
+                showToast('Gagal', json.message || 'Gagal mencabut akses.');
+            }
+        } catch (err) {
+            showToast('Error', 'Gagal terhubung ke server.');
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         loadWaGroupSettings();
         loadVersionSettings();
+        loadAdminAccessSettings();
     });
 </script>
 <?= $this->endSection() ?>

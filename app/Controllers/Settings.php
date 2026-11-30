@@ -157,4 +157,291 @@ class Settings extends BaseController
             ]);
         }
     }
+
+    /**
+     * Helper: membaca daftar UID penerima notifikasi pusat dari system_settings
+     */
+    private function getAdminNotifUids($db): array
+    {
+        $row = $db->table('system_settings')->where('key', 'ADMIN_NOTIFICATION_UIDS')->get()->getRowArray();
+        if (!$row || empty($row['value'])) {
+            return [];
+        }
+        $decoded = json_decode((string)$row['value'], true);
+        if (is_array($decoded)) {
+            return array_values(array_unique(array_filter(array_map('trim', $decoded))));
+        }
+        return array_values(array_unique(array_filter(array_map('trim', explode(',', (string)$row['value'])))));
+    }
+
+    /**
+     * Helper: menyimpan daftar UID penerima notifikasi pusat ke system_settings
+     */
+    private function saveAdminNotifUids($db, array $uids): void
+    {
+        $clean = array_values(array_unique(array_filter(array_map('trim', $uids))));
+        $jsonValue = json_encode($clean);
+        $now = date('Y-m-d H:i:s');
+
+        $existing = $db->table('system_settings')->where('key', 'ADMIN_NOTIFICATION_UIDS')->get()->getRowArray();
+        if ($existing) {
+            $db->table('system_settings')->where('key', 'ADMIN_NOTIFICATION_UIDS')->update([
+                'value'     => $jsonValue,
+                'updatedAt' => $now
+            ]);
+        } else {
+            $db->table('system_settings')->insert([
+                'key'         => 'ADMIN_NOTIFICATION_UIDS',
+                'value'       => $jsonValue,
+                'description' => 'Daftar UID pengguna penerima notifikasi pusat (daftar desa baru, pembayaran, verifikasi)',
+                'createdAt'   => $now,
+                'updatedAt'   => $now
+            ]);
+        }
+    }
+
+    /**
+     * GET /settings/admin_access
+     * Mengambil daftar user yang punya akses Super Admin / penerima notifikasi pusat + daftar kandidat user
+     */
+    public function getAdminAccessSettings()
+    {
+        $this->ensureSettingsTable();
+        $primaryEmail = 'appsbeem@gmail.com';
+
+        try {
+            $db = Database::connect();
+
+            // Peta nama desa
+            $villageMap = [];
+            try {
+                $vRows = $db->table('villages')->select('id, name')->get()->getResultArray();
+                foreach ($vRows as $v) {
+                    $villageMap[$v['id']] = $v['name'];
+                }
+            } catch (\Exception $ex) {}
+
+            // Daftar UID dengan role SUPER_ADMIN
+            $superAdminUids = [];
+            try {
+                $roleRows = $db->table('roles')
+                    ->select('userId')
+                    ->where('name', 'SUPER_ADMIN')
+                    ->where('userId IS NOT NULL', null, false)
+                    ->get()->getResultArray();
+                foreach ($roleRows as $r) {
+                    if (!empty($r['userId'])) {
+                        $superAdminUids[$r['userId']] = true;
+                    }
+                }
+            } catch (\Exception $ex) {}
+
+            // Daftar UID penerima notifikasi pusat tambahan
+            $notifUids = $this->getAdminNotifUids($db);
+            $notifUidSet = array_flip($notifUids);
+
+            // Ambil semua user terdaftar (kecuali SYSTEM_BOT & dummy SUPER_ADMIN)
+            $userRows = $db->table('users')
+                ->select('uid, name, email, villageId, status, fcmToken, foto, photoUrl')
+                ->whereNotIn('uid', ['SYSTEM_BOT', 'SUPER_ADMIN'])
+                ->orderBy('name', 'ASC')
+                ->get()->getResultArray();
+
+            $admins = [];
+            $candidates = [];
+
+            foreach ($userRows as $u) {
+                $uid = (string)($u['uid'] ?? '');
+                if ($uid === '') continue;
+
+                $email = (string)($u['email'] ?? '');
+                $isPrimary = (strtolower(trim($email)) === $primaryEmail);
+                $hasSuperAdmin = $isPrimary || isset($superAdminUids[$uid]);
+                $receiveNotif = $isPrimary || isset($notifUidSet[$uid]);
+                $vId = $u['villageId'] ?? null;
+                $vName = ($vId && isset($villageMap[$vId])) ? $villageMap[$vId] : ($vId ?: 'Pusat (Tanpa Desa)');
+                $hasFcm = !empty(trim((string)($u['fcmToken'] ?? '')));
+
+                $item = [
+                    'uid'           => $uid,
+                    'name'          => $u['name'] ?: ($email ?: $uid),
+                    'email'         => $email,
+                    'villageId'     => $vId,
+                    'villageName'   => $vName,
+                    'status'        => $u['status'] ?? 'ACTIVE',
+                    'isPrimary'     => $isPrimary,
+                    'hasSuperAdmin' => $hasSuperAdmin,
+                    'receiveNotif'  => $receiveNotif,
+                    'hasFcmToken'   => $hasFcm,
+                ];
+
+                if ($hasSuperAdmin || $receiveNotif) {
+                    $admins[] = $item;
+                }
+
+                // Semua user non-utama tersedia di daftar pencarian untuk ditambahkan/diubah
+                if (!$isPrimary) {
+                    $candidates[] = $item;
+                }
+            }
+
+            // Urutkan: Super Admin utama paling atas, lalu berdasarkan nama
+            usort($admins, function ($a, $b) {
+                if ($a['isPrimary'] !== $b['isPrimary']) {
+                    return $a['isPrimary'] ? -1 : 1;
+                }
+                return strcasecmp($a['name'], $b['name']);
+            });
+
+            return $this->response->setJSON([
+                'success' => true,
+                'data'    => [
+                    'primaryEmail' => $primaryEmail,
+                    'admins'       => $admins,
+                    'candidates'   => $candidates
+                ]
+            ]);
+        } catch (\Exception $e) {
+            return $this->response->setStatusCode(500)->setJSON([
+                'success' => false,
+                'message' => $e->getMessage()
+            ]);
+        }
+    }
+
+    /**
+     * POST|PUT /settings/admin_access/save
+     * Menyimpan toggle hak akses SUPER_ADMIN dan/atau penerima notifikasi pusat untuk seorang user
+     */
+    public function saveAdminAccessUser()
+    {
+        $this->ensureSettingsTable();
+        $primaryEmail = 'appsbeem@gmail.com';
+
+        try {
+            $raw = $this->request->getJSON(true) ?? $this->request->getPost();
+            $uid = trim((string)($raw['uid'] ?? ''));
+            $hasSuperAdmin = !empty($raw['hasSuperAdmin']) && ($raw['hasSuperAdmin'] === true || $raw['hasSuperAdmin'] === '1' || $raw['hasSuperAdmin'] === 1 || $raw['hasSuperAdmin'] === 'true');
+            $receiveNotif  = !empty($raw['receiveNotif']) && ($raw['receiveNotif'] === true || $raw['receiveNotif'] === '1' || $raw['receiveNotif'] === 1 || $raw['receiveNotif'] === 'true');
+
+            if ($uid === '') {
+                return $this->response->setStatusCode(400)->setJSON([
+                    'success' => false,
+                    'message' => 'Pengguna harus dipilih terlebih dahulu.'
+                ]);
+            }
+
+            $db = Database::connect();
+            $user = $db->table('users')->where('uid', $uid)->get()->getRowArray();
+            if (!$user) {
+                return $this->response->setStatusCode(404)->setJSON([
+                    'success' => false,
+                    'message' => 'Data pengguna tidak ditemukan di database.'
+                ]);
+            }
+
+            $isPrimary = (strtolower(trim((string)($user['email'] ?? ''))) === $primaryEmail);
+            if ($isPrimary) {
+                return $this->response->setStatusCode(400)->setJSON([
+                    'success' => false,
+                    'message' => 'Akun Super Admin utama tidak dapat diubah atau dinonaktifkan.'
+                ]);
+            }
+
+            // 1. Kelola role SUPER_ADMIN pada tabel roles (tidak menyentuh role warga/desa lain)
+            $existingRole = $db->table('roles')
+                ->where('userId', $uid)
+                ->where('name', 'SUPER_ADMIN')
+                ->get()->getRowArray();
+
+            if ($hasSuperAdmin) {
+                if (!$existingRole) {
+                    $db->table('roles')->insert([
+                        'id'        => 'role_superadmin_' . $uid,
+                        'name'      => 'SUPER_ADMIN',
+                        'userId'    => $uid,
+                        'villageId' => null,
+                        'createdAt' => date('Y-m-d H:i:s')
+                    ]);
+                }
+            } else {
+                if ($existingRole) {
+                    $db->table('roles')
+                        ->where('userId', $uid)
+                        ->where('name', 'SUPER_ADMIN')
+                        ->delete();
+                }
+            }
+
+            // 2. Kelola daftar penerima notifikasi pusat di system_settings (ADMIN_NOTIFICATION_UIDS)
+            $notifUids = $this->getAdminNotifUids($db);
+            if ($receiveNotif) {
+                if (!in_array($uid, $notifUids, true)) {
+                    $notifUids[] = $uid;
+                }
+            } else {
+                $notifUids = array_values(array_filter($notifUids, fn($id) => $id !== $uid));
+            }
+            $this->saveAdminNotifUids($db, $notifUids);
+
+            $userName = $user['name'] ?: ($user['email'] ?: $uid);
+            return $this->response->setJSON([
+                'success' => true,
+                'message' => "Pengaturan untuk {$userName} berhasil disimpan."
+            ]);
+        } catch (\Exception $e) {
+            return $this->response->setStatusCode(500)->setJSON([
+                'success' => false,
+                'message' => $e->getMessage()
+            ]);
+        }
+    }
+
+    /**
+     * POST|DELETE /settings/admin_access/remove
+     * Mencabut akses SUPER_ADMIN dan menghapus user dari penerima notifikasi pusat
+     */
+    public function removeAdminAccessUser()
+    {
+        $this->ensureSettingsTable();
+        $primaryEmail = 'appsbeem@gmail.com';
+
+        try {
+            $raw = $this->request->getJSON(true) ?? $this->request->getPost();
+            $uid = trim((string)($raw['uid'] ?? ''));
+
+            if ($uid === '') {
+                return $this->response->setStatusCode(400)->setJSON([
+                    'success' => false,
+                    'message' => 'UID pengguna diperlukan.'
+                ]);
+            }
+
+            $db = Database::connect();
+            $user = $db->table('users')->where('uid', $uid)->get()->getRowArray();
+            if ($user && strtolower(trim((string)($user['email'] ?? ''))) === $primaryEmail) {
+                return $this->response->setStatusCode(400)->setJSON([
+                    'success' => false,
+                    'message' => 'Akun Super Admin utama tidak dapat dihapus.'
+                ]);
+            }
+
+            $db->table('roles')->where('userId', $uid)->where('name', 'SUPER_ADMIN')->delete();
+
+            $notifUids = $this->getAdminNotifUids($db);
+            $notifUids = array_values(array_filter($notifUids, fn($id) => $id !== $uid));
+            $this->saveAdminNotifUids($db, $notifUids);
+
+            $userName = ($user && !empty($user['name'])) ? $user['name'] : $uid;
+            return $this->response->setJSON([
+                'success' => true,
+                'message' => "Akses & notifikasi pusat untuk {$userName} berhasil dicabut."
+            ]);
+        } catch (\Exception $e) {
+            return $this->response->setStatusCode(500)->setJSON([
+                'success' => false,
+                'message' => $e->getMessage()
+            ]);
+        }
+    }
 }
