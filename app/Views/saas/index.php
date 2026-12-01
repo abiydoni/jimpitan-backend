@@ -581,6 +581,9 @@
     <div class="tab-panel" id="panel-subscriptions">
         <div class="action-bar">
             <div class="action-bar-title">Langganan Desa<small>Status berlangganan setiap desa</small></div>
+            <button type="button" class="btn-sec" style="color:#dc2626; border-color:#fecaca; background:#fef2f2; display:inline-flex; align-items:center; gap:0.45rem;" onclick="openCleanupExpiredModal()">
+                <i class="fa-solid fa-broom"></i> Bersihkan Desa Expired / Suspended
+            </button>
         </div>
         <div class="data-card">
             <table class="data-table">
@@ -748,6 +751,44 @@
         <div class="modal-foot">
             <button class="btn-sec" onclick="closeSubModal()">Batal</button>
             <button class="btn-prim" onclick="saveSub()"><i class="fa-solid fa-floppy-disk"></i> Simpan Perubahan</button>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL: Pembersihan Desa Expired / Suspended -->
+<div class="modal-backdrop" id="cleanupExpiredModal">
+    <div class="modal-box" style="max-width: 720px; width: 95%;">
+        <div class="modal-head">
+            <h3>
+                <span class="modal-icon" style="background:#fee2e2; color:#dc2626;">
+                    <i class="fa-solid fa-broom"></i>
+                </span>
+                Bersihkan Desa Expired / Suspended
+            </h3>
+            <button class="modal-close" onclick="closeCleanupExpiredModal()"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="modal-body">
+            <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:0.65rem; padding:0.85rem 1rem; margin-bottom:1rem; font-size:0.82rem; color:#991b1b; line-height:1.45;">
+                <strong><i class="fa-solid fa-triangle-exclamation"></i> Perhatian (Hapus Permanen):</strong><br>
+                Desa yang dicentang akan dihapus permanen beserta seluruh data di <strong>semua tabel terkait</strong>
+                (<em>users, roles, chat_messages, group_read_states, jimpitan_history, dues_journals, tariffs, exemptions, schedules, inventory, slides, menus, invoices, village_subscriptions, wa_blast_history, activity_logs</em>).
+                Setelah dibersihkan, email / NIK / No KK warga dapat digunakan kembali untuk mendaftar.
+            </div>
+            <div id="cleanup-expired-list" style="max-height: 320px; overflow-y: auto;">
+                <div style="text-align:center; padding:2rem; color:#64748b;">
+                    <i class="fa-solid fa-spinner fa-spin" style="font-size:1.5rem;"></i>
+                    <p style="margin-top:0.5rem;">Memindai desa berstatus Expired / Suspended...</p>
+                </div>
+            </div>
+        </div>
+        <div class="modal-foot" style="justify-content: space-between; align-items: center;">
+            <span id="cleanup-selected-info" style="font-size:0.8rem; color:#64748b; font-weight:600;">0 desa dipilih</span>
+            <div style="display:flex; gap:0.5rem;">
+                <button class="btn-sec" onclick="closeCleanupExpiredModal()">Tutup</button>
+                <button id="btn-execute-cleanup" class="btn-prim" style="background:#dc2626; border-color:#dc2626;" onclick="executeCleanupExpired()" disabled>
+                    <i class="fa-solid fa-trash-can"></i> Hapus Permanen
+                </button>
+            </div>
         </div>
     </div>
 </div>
@@ -1109,6 +1150,152 @@
                 showAlert('Gagal', r.message, 'error');
             }
         } catch(e) { showAlert('Kesalahan', 'Kesalahan jaringan.', 'error'); }
+    }
+
+    // ===== PEMBERSIHAN DESA EXPIRED / SUSPENDED =====
+    let cleanupCandidatesData = [];
+
+    function closeCleanupExpiredModal() {
+        document.getElementById('cleanupExpiredModal').classList.remove('open');
+    }
+
+    function updateCleanupSelectedInfo() {
+        const checked = document.querySelectorAll('.cleanup-village-cb:checked');
+        const count = checked.length;
+        const info = document.getElementById('cleanup-selected-info');
+        const btn = document.getElementById('btn-execute-cleanup');
+        if (info) info.textContent = `${count} desa dipilih untuk dihapus permanen`;
+        if (btn) {
+            btn.disabled = count === 0;
+            btn.innerHTML = `<i class="fa-solid fa-trash-can"></i> Hapus Permanen (${count} Desa)`;
+        }
+    }
+
+    function toggleAllCleanupCheckboxes(masterCb) {
+        document.querySelectorAll('.cleanup-village-cb:not(:disabled)').forEach(cb => {
+            cb.checked = masterCb.checked;
+        });
+        updateCleanupSelectedInfo();
+    }
+
+    async function openCleanupExpiredModal() {
+        const modal = document.getElementById('cleanupExpiredModal');
+        const container = document.getElementById('cleanup-expired-list');
+        modal.classList.add('open');
+        container.innerHTML = `<div style="text-align:center; padding:2rem; color:#64748b;"><i class="fa-solid fa-spinner fa-spin" style="font-size:1.5rem;"></i><p style="margin-top:0.5rem;">Memindai desa berstatus Expired / Suspended...</p></div>`;
+        updateCleanupSelectedInfo();
+
+        try {
+            const res = await fetch(`${API_URL}/saas/cleanup-expired/preview`, {
+                headers: { 'Authorization': `Bearer ${getFirebaseToken()}` }
+            });
+            const r = await res.json();
+            if (!r.success) {
+                container.innerHTML = `<div style="text-align:center; padding:2rem; color:#dc2626;">Gagal memuat data: ${r.message || 'Unknown error'}</div>`;
+                return;
+            }
+
+            cleanupCandidatesData = r.data || [];
+            if (cleanupCandidatesData.length === 0) {
+                container.innerHTML = `<div style="text-align:center; padding:2rem; color:#16a34a;"><i class="fa-solid fa-circle-check" style="font-size:2rem; margin-bottom:0.5rem;"></i><p style="font-weight:600;">Tidak ada desa berstatus Expired / Suspended.</p><p style="font-size:0.8rem; color:#64748b;">Semua desa yang terdaftar saat ini masih aktif.</p></div>`;
+                updateCleanupSelectedInfo();
+                return;
+            }
+
+            const rowsHtml = cleanupCandidatesData.map(item => {
+                const statusBadge = item.reason === 'SUSPENDED'
+                    ? `<span class="status-badge" style="background:#fee2e2;color:#dc2626;">SUSPENDED</span>`
+                    : (item.reason === 'CANCELED'
+                        ? `<span class="status-badge" style="background:#f3f4f6;color:#4b5563;">CANCELED</span>`
+                        : `<span class="status-badge" style="background:#ffedd5;color:#c2410c;">EXPIRED (${item.expiredDays} hr)</span>`);
+                const endStr = item.endDate ? new Date(item.endDate).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+                const protectedTag = item.isProtected
+                    ? `<span style="display:inline-block; margin-left:6px; padding:1px 6px; font-size:0.68rem; border-radius:999px; background:#e0e7ff; color:#3730a3; font-weight:700;">Desa Utama (Dilindungi)</span>`
+                    : '';
+
+                return `
+                    <tr>
+                        <td style="text-align:center; width:36px;">
+                            <input type="checkbox" class="cleanup-village-cb" value="${item.villageId}" ${item.isProtected ? 'disabled' : 'checked'} onchange="updateCleanupSelectedInfo()">
+                        </td>
+                        <td>
+                            <div style="font-weight:700; color:#1e293b;">${item.name}${protectedTag}</div>
+                            <div style="font-size:0.75rem; color:#64748b;">Kode: ${item.uniqueCode} &bull; ID: ${item.villageId}</div>
+                        </td>
+                        <td>${statusBadge}<div style="font-size:0.72rem; color:#64748b; margin-top:2px;">Exp: ${endStr}</div></td>
+                        <td style="font-size:0.8rem; color:#334155;">
+                            <div><i class="fa-solid fa-users" style="color:#64748b; width:16px;"></i> ${item.userCount} warga</div>
+                            <div><i class="fa-solid fa-coins" style="color:#64748b; width:16px;"></i> ${item.jimpitanCount} jimpitan</div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            container.innerHTML = `
+                <table class="data-table" style="font-size:0.82rem;">
+                    <thead>
+                        <tr>
+                            <th style="text-align:center; width:36px;">
+                                <input type="checkbox" checked onchange="toggleAllCleanupCheckboxes(this)" title="Pilih Semua">
+                            </th>
+                            <th>Desa</th>
+                            <th>Status</th>
+                            <th>Data Terkait</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rowsHtml}</tbody>
+                </table>
+            `;
+            updateCleanupSelectedInfo();
+        } catch (e) {
+            container.innerHTML = `<div style="text-align:center; padding:2rem; color:#dc2626;">Kesalahan jaringan saat memindai desa.</div>`;
+        }
+    }
+
+    async function executeCleanupExpired() {
+        const selectedIds = Array.from(document.querySelectorAll('.cleanup-village-cb:checked')).map(cb => cb.value);
+        if (selectedIds.length === 0) return;
+
+        const confirmRes = await Swal.fire({
+            title: `Hapus Permanen ${selectedIds.length} Desa?`,
+            html: `Seluruh data dari <strong>${selectedIds.length} desa</strong> terpilih di semua tabel terkait (warga, chat, jimpitan, iuran, tagihan, dll.) akan <strong>dihapus permanen</strong> dan tidak dapat dikembalikan!`,
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#dc2626',
+            cancelButtonColor: '#64748b',
+            confirmButtonText: 'Ya, Hapus Semua Permanen',
+            cancelButtonText: 'Batal'
+        });
+
+        if (!confirmRes.isConfirmed) return;
+
+        const btn = document.getElementById('btn-execute-cleanup');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Membersihkan...';
+
+        try {
+            const res = await fetch(`${API_URL}/saas/cleanup-expired/execute`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${getFirebaseToken()}`
+                },
+                body: JSON.stringify({ villageIds: selectedIds })
+            });
+            const r = await res.json();
+            if (r.success) {
+                closeCleanupExpiredModal();
+                showToast('Pembersihan Selesai', r.message || 'Desa berhasil dibersihkan.');
+                loadSubscriptions();
+                loadInvoices();
+            } else {
+                showAlert('Gagal', r.message || 'Gagal membersihkan data desa.', 'error');
+                updateCleanupSelectedInfo();
+            }
+        } catch (e) {
+            showAlert('Kesalahan', 'Kesalahan jaringan saat membersihkan desa.', 'error');
+            updateCleanupSelectedInfo();
+        }
     }
 
     // ===== TAB 3: INVOICES =====
