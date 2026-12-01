@@ -311,6 +311,7 @@
     .badge-save { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
     .badge-delete { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
     .badge-village { background: #ede9fe; color: #6d28d9; border: 1px solid #ddd6fe; }
+    .badge-notify { background: #ecfeff; color: #0e7490; border: 1px solid #a5f3fc; }
     .badge-default { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
 
     /* Device Badges */
@@ -651,6 +652,10 @@
             <option value="DELETE_FAMILY">🔴 DELETE_FAMILY (Hapus Anggota Keluarga)</option>
             <option value="REGISTER_VILLAGE">🏛️ REGISTER_VILLAGE (Daftar Desa Baru)</option>
             <option value="BULK_IMPORT_USERS">📦 BULK_IMPORT_USERS (Import Warga)</option>
+            <option value="AUTO_NOTIFY_JIMPITAN">🔔 AUTO_NOTIFY_JIMPITAN (Notif Laporan Jimpitan)</option>
+            <option value="AUTO_NOTIFY_JAGA">⏰ AUTO_NOTIFY_JAGA (Notif Jadwal Jaga)</option>
+            <option value="AUTO_NOTIFY_ULTAH">🎂 AUTO_NOTIFY_ULTAH (Notif Ultah & Motivasi)</option>
+            <option value="AUTO_NOTIFY_TAGIHAN">💳 AUTO_NOTIFY_TAGIHAN (Notif Tagihan Bulanan)</option>
         </select>
 
         <select id="filter-village" class="toolbar-select" onchange="fetchLogs(1, false)">
@@ -1054,6 +1059,22 @@
                 badgeClass = 'badge-join';
                 icon = '<i class="fa-solid fa-file-import"></i>';
                 break;
+            case 'AUTO_NOTIFY_JIMPITAN':
+                badgeClass = 'badge-notify';
+                icon = '<i class="fa-solid fa-bell"></i>';
+                break;
+            case 'AUTO_NOTIFY_JAGA':
+                badgeClass = 'badge-notify';
+                icon = '<i class="fa-solid fa-shield-halved"></i>';
+                break;
+            case 'AUTO_NOTIFY_ULTAH':
+                badgeClass = 'badge-notify';
+                icon = '<i class="fa-solid fa-cake-candles"></i>';
+                break;
+            case 'AUTO_NOTIFY_TAGIHAN':
+                badgeClass = 'badge-notify';
+                icon = '<i class="fa-solid fa-file-invoice-dollar"></i>';
+                break;
         }
 
         return `<span class="badge-action ${badgeClass}">${icon} ${escapeHtml(action)}</span>`;
@@ -1070,7 +1091,17 @@
             };
         }
 
-        // 1. Android Flutter APK (Dart HTTP Client / OkHttp / Dalvik / Jimpitan App)
+        // 1. Server Cron Otomatis (Auto Jimpitan)
+        if (/Cron|AutoJimpitan/i.test(ua)) {
+            return {
+                badgeClass: 'device-api',
+                icon: 'fa-solid fa-clock-rotate-left',
+                label: 'Server Cron',
+                fullName: 'Sistem Otomatis Server (Cron Auto Jimpitan)'
+            };
+        }
+
+        // 2. Android Flutter APK (Dart HTTP Client / OkHttp / Dalvik / Jimpitan App)
         if (/Dart|dart:io|okhttp|Dalvik|jimpitan/i.test(ua)) {
             return {
                 badgeClass: 'device-android-apk',
