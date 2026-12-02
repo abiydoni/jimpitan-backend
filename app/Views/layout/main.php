@@ -582,6 +582,64 @@
         // Tetap sediakan variabel konstanta untuk yang butuh token saat load pertama
         const FIREBASE_ID_TOKEN = getFirebaseToken();
 
+        // Interceptor fetch global: otomatis menyisipkan token autentikasi Super Admin
+        // pada seluruh panggilan ke API Node.js (API_URL) maupun endpoint lokal CI4,
+        // serta melakukan 1x refresh token otomatis jika menerima HTTP 401.
+        (function installAuthFetchInterceptor() {
+            const _nativeFetch = window.fetch.bind(window);
+
+            function getTargetInfo(input) {
+                try {
+                    const urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+                    if (!urlStr) return { matched: false, sameOrigin: false };
+                    if (urlStr.startsWith('/')) return { matched: true, sameOrigin: true };
+                    const target = new URL(urlStr, window.location.origin);
+                    const sameOrigin = target.origin === window.location.origin;
+                    const apiOrigin = new URL(API_URL, window.location.origin).origin;
+                    return { matched: sameOrigin || target.origin === apiOrigin, sameOrigin };
+                } catch (e) {
+                    return { matched: false, sameOrigin: false };
+                }
+            }
+
+            function buildAuthedInit(init, token, sameOrigin, forceOverwrite = false) {
+                const nextInit = Object.assign({}, init || {});
+                const headers = new Headers(nextInit.headers || {});
+                const existingAuth = (headers.get('Authorization') || '').trim();
+                const isEmptyAuth = !existingAuth || existingAuth === 'Bearer' || existingAuth === 'Bearer null' || existingAuth === 'Bearer undefined';
+                if (token && (forceOverwrite || isEmptyAuth)) {
+                    headers.set('Authorization', `Bearer ${token}`);
+                }
+                if (sameOrigin && token && (forceOverwrite || !headers.get('X-Admin-Token'))) {
+                    headers.set('X-Admin-Token', token);
+                }
+                nextInit.headers = headers;
+                return nextInit;
+            }
+
+            window.fetch = async function(input, init) {
+                const info = getTargetInfo(input);
+                if (!info.matched) {
+                    return _nativeFetch(input, init);
+                }
+
+                const token = getFirebaseToken();
+                const res = await _nativeFetch(input, buildAuthedInit(init, token, info.sameOrigin, false));
+
+                if (res.status === 401 && typeof window.getFreshFirebaseToken === 'function') {
+                    try {
+                        const freshToken = await window.getFreshFirebaseToken();
+                        if (freshToken && freshToken !== token) {
+                            return _nativeFetch(input, buildAuthedInit(init, freshToken, info.sameOrigin, true));
+                        }
+                    } catch (e) {
+                        // Kembalikan response 401 awal jika refresh gagal
+                    }
+                }
+                return res;
+            };
+        })();
+
         // Tampilkan info user di topbar
         document.addEventListener('DOMContentLoaded', () => {
             const nameEl = document.getElementById('profile-name');
@@ -640,8 +698,8 @@
 
         // Global polling untuk Unread Badge
         async function fetchGlobalUnread() {
+            if (!getFirebaseToken()) return;
             try {
-                // Kita gunakan DUMMY_ADMIN_UID karena belum ada auth di CI4
                 const res = await fetch(`${API_URL}/chat/${DUMMY_VILLAGE_ID}/unread?uid=${CURRENT_USER_UID}`, { cache: 'no-store' });
                 const data = await res.json();
                 
